@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creative work · Luke Li</title>
+<meta name="description" content="Poems, essays and personal thoughts by Luke Li.">
+<script>if (localStorage.getItem('creative-theme') === 'ink') document.documentElement.classList.add('ink');</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+@view-transition { navigation: auto; }
+:root { --bg: #FAF9F6; --ink: #111111; --muted: #767676; --line: #E5E3DC;
+  --serif: Newsreader, "EB Garamond", Garamond, serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; color-scheme: light; }
+main { overflow-x: clip; } /* the closed notebook waits past the right edge; it must not make the page scroll sideways */
+.ink { --bg: #0C0C0C; --ink: #EAE8E1; --muted: #8A8A85; --line: #222220; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--ink); transition: background-color .3s, color .3s; }
+body { margin: 0; min-height: 100vh; padding-bottom: 36px; font: 400 11px/1.5 var(--mono); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; animation: rise .8s ease backwards; transition: opacity .5s; }
+@keyframes rise { from { opacity: 0; } }
+.leaving body { opacity: 0; }
+h1, p, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+::selection { background: color-mix(in oklab, var(--ink) 15%, transparent); }
+[hidden] { display: none !important; }
+
+.ui { font: 400 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); transition: color .2s; }
+.ui:hover { color: var(--ink); }
+.close { position: fixed; z-index: 2; top: 12px; right: 14px; padding: 10px; color: var(--muted); transition: color .2s; }
+.close:hover { color: var(--ink); }
+.close svg { display: block; width: 16px; height: 16px; }
+.back { position: fixed; z-index: 2; top: 20px; left: 24px; padding: 6px 0; }
+.foot { position: fixed; z-index: 2; inset: auto 0 0; height: 36px; display: flex; justify-content: space-between; align-items: center; padding: 0 24px; border-top: 1px solid var(--line); background: var(--bg); transition: background-color .3s, border-color .3s; }
+.foot span { display: flex; gap: 22px; }
+.foot .ui { padding: 6px 0; }
+#theme b { font-weight: 400; }
+html:not(.ink) #tp, .ink #ti { color: var(--ink); } /* the one you're in */
+#notesbtn b { font-weight: 400; }
+.notes-open #notesbtn b { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* the index: a number and a title, nothing else */
+.rows { width: min(100% - 48px, 600px); margin: 0 auto; padding: 22vh 0 18vh; }
+.rows a { display: flex; gap: 20px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); transition: opacity .3s; }
+.rows li:first-child a { border-top: 1px solid var(--line); }
+.n { color: var(--muted); }
+.t { font: 400 20px/1.3 var(--serif); transition: transform .3s; }
+.rows a:hover .t, .rows a:focus-visible .t { font-style: italic; transform: translateX(4px); }
+.rows:has(a:hover) a:not(:hover), .rows:has(a:focus-visible) a:not(:focus-visible) { opacity: .4; }
+
+/* reading: the piece alone on the sheet */
+.piece { position: relative; min-height: calc(100vh - 36px); display: grid; align-content: center; width: min(100% - 48px, 480px); margin: 0 auto; padding: 16vh 0; }
+.piece h1 { margin-bottom: 36px; font: italic 400 17px/1.3 var(--serif); color: var(--muted); }
+.body { font: 400 20px/1.7 var(--serif); }
+.body p + p { margin-top: 1.1em; }
+.verse .body p { white-space: pre-line; }
+.verse .body p + p { margin-top: 1.7em; }
+
+/* margin notes: glossed words look like the rest of the poem until hovered; the note fades into an empty right margin */
+.g:hover, .g:focus-visible, .g.on { -webkit-text-stroke: .35px currentColor; outline: none; }
+.note, .under { padding-left: 12px; border-left: 1px solid var(--line); font: 400 11px/16px var(--mono); color: var(--muted); }
+.note { display: none; }
+@media (hover: hover) and (min-width: 1040px) {
+  .note { display: block; position: absolute; left: 520px; width: 220px; margin: 0; opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+  .note.on { opacity: 1; }
+}
+/* touch, or too narrow for a margin: the note opens under its stanza instead */
+.under { margin: 12px 0 0 !important; animation: rise .18s ease; }
+
+/* the notebook: opt-in (NOTES or N). With room for three columns it opens to the right of the word-note margin
+   (poem 0-480, word notes 520-740, notebook 788-1048) and the group re-centres; otherwise it opens under the poem. */
+.notebook { display: none; margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line); font: 400 12px/1.7 var(--mono); color: var(--muted); text-transform: lowercase; }
+.notebook p + p { margin-top: 1em; }
+.notes-open .notebook { display: block; animation: rise .24s ease; }
+@media (min-width: 1160px) {
+  .piece { transition: transform .24s ease; }
+  .notes-open .piece { transform: translateX(-284px); }
+  .notebook, .notes-open .notebook { display: block; position: absolute; left: 788px; top: 50%; width: 260px; margin: 0; padding: 0 0 0 24px; border: 0; border-left: 1px solid var(--line);
+    transform: translateY(-50%); opacity: 0; visibility: hidden; animation: none; transition: opacity .24s ease, visibility .24s; }
+  .notes-open .notebook { opacity: 1; visibility: visible; }
+}
+</style>
+</head>
+<body>
+<a class="close" href="index.html" aria-label="Back to the portfolio">
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14"/></svg>
+</a>
+<a class="back ui" id="back" href="#" hidden>← Index</a>
+
+<main>
+  <ol class="rows" id="index" aria-label="Index"></ol>
+
+  <!--
+    Each <article class="piece"> becomes one row of the index, numbered in this order.
+    Add class "verse" for poems: one <p> per stanza, and every line break typed inside it stays on the page.
+    Margin notes: wrap a word or phrase in <span class="g" data-note="...">. Keep notes to a line or two.
+    Essays and thoughts: one <p> per paragraph.
+    The <aside class="notebook"> is optional: the notes behind NOTES (or the N key), one <p> each.
+  -->
+  <article class="piece verse" id="slow-play" hidden>
+    <h1><span class="g" data-note="poker term: acting weak or harmless to lure an overconfident opponent into betting everything.">slow play</span></h1>
+    <div class="body"><p>your <span class="g" data-note="tell — involuntary poker signal / telling the truth.">stillness was a tell</span>
+i thought
+<span class="g" data-note="checking — her phone / passing a turn.">stopped checking</span>
+<span class="g" data-note="completely convinced / sold out by my own certainty.">sold on my read</span></p><p>six months you <span class="g" data-note="intimacy / holding cards / leading a child.">held my hand</span>
+<span class="g" data-note="winning poker hand / flat against the table / warm, blushing / overconfident.">flush</span> on the table
+while you <span class="g" data-note="poker blind (forced bet made before seeing the cards) / playing the blind man.">played the blind</span></p></div>
+    <aside class="notebook" aria-label="Notes">
+      <p>in poker, you slow play a strong hand by acting harmless.</p>
+      <p>read it once as a relationship, once at the table.</p>
+      <p>what stopped checking?</p>
+    </aside>
+  </article>
+
+  <article class="piece verse" id="everynight" hidden>
+    <h1>everynight</h1>
+    <div class="body"><p><span class="g" data-note="typographic compression: drops the space so separate nights blur into one continuous state.">everynight</span> <span class="g" data-note="lying down in bed / fabricating the dream. parenthetical interrupts the scene to admit it isn't real.">(i lie)</span> beside the dead
+<span class="g" data-note="&quot;but&quot; turns warmth into quiet defiance against reality.">but you are warm</span></p><p>only the <span class="g" data-note="homophone: mourning. daylight triggers the grief.">morning</span>
+<span class="g" data-note="waking up / funeral vigil / the empty trail behind a passing ship.">makes a wake of us</span></p><p>the light <span class="g" data-note="sunrise across a bedsheet / coroner pulling back a shroud.">pulls back the sheet</span>
+and <span class="g" data-note="motionless (like a corpse) / continuing to grieve, looping back to line 1.">leaves me still</span></p></div>
+    <aside class="notebook" aria-label="Notes">
+      <p>the dark isn't the cold part here.</p>
+      <p>say morning out loud, then read wake and sheet again.</p>
+    </aside>
+  </article>
+</main>
+
+<footer class="foot">
+  <a class="ui" href="index.html">Luke Li</a>
+  <span>
+    <button type="button" class="ui" id="notesbtn" aria-expanded="false" aria-keyshortcuts="N" hidden>(N) <b>Notes</b></button>
+    <button type="button" class="ui" id="theme" aria-keyshortcuts="T" aria-label="Theme: switch between paper and ink">(T) <b id="tp">Paper</b>/<b id="ti">Ink</b></button>
+  </span>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement, $ = id => document.getElementById(id);
+  const index = $('index'), back = $('back'), notesbtn = $('notesbtn'), theme = $('theme');
+  const pieces = [...document.querySelectorAll('.piece')];
+  let book = null; // the open piece's notebook
+
+  index.innerHTML = pieces.map((p, i) =>
+    `<li><a href="#${p.id}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="t">${p.querySelector('h1').textContent}</span></a></li>`).join('');
+
+  function route() {
+    const el = $(decodeURIComponent(location.hash.slice(1)));
+    const open = pieces.includes(el) ? el : null;
+    pieces.forEach(p => { p.hidden = p !== open; });
+    index.hidden = !!open; back.hidden = !open;
+    book = open?.querySelector('.notebook');
+    notesbtn.hidden = !book;
+    notes(!!book && root.classList.contains('notes-open')); // stays open as you page through
+    document.title = (open ? open.querySelector('h1').textContent : 'Creative work') + ' · Luke Li';
+    shut();
+    scrollTo(0, 0);
+  }
+  // Margin notes. With a mouse and room for the margin, hover or focus a glossed phrase and its note fades in level with its line;
+  // otherwise tapping it opens the note under its stanza, and tapping again closes it.
+  const margin = matchMedia('(hover: hover) and (min-width: 1040px)');
+  const note = Object.assign(document.createElement('p'), { className: 'note' });
+  note.setAttribute('aria-hidden', 'true'); // screen readers get the note from aria-description instead
+  const gloss = [...document.querySelectorAll('.g')];
+  gloss.forEach(g => { g.tabIndex = 0; g.setAttribute('aria-description', g.dataset.note); });
+  const show = g => {
+    const piece = g.closest('.piece'), p = piece.getBoundingClientRect(), r = g.getClientRects()[0];
+    piece.append(note);
+    note.textContent = g.dataset.note;
+    note.style.top = r.top - p.top + r.height / 2 - 8 + 'px'; // the note's first line level with the word's line
+    note.classList.add('on');
+  };
+  const hide = () => note.classList.remove('on');
+  function shut() { hide(); document.querySelectorAll('.under').forEach(u => u.remove()); gloss.forEach(g => g.classList.remove('on')); }
+  document.addEventListener('mouseover', e => { if (!margin.matches) return; const g = e.target.closest('.g'); g ? show(g) : hide(); });
+  document.addEventListener('focusin', e => { if (margin.matches && e.target.matches('.g')) show(e.target); });
+  document.addEventListener('focusout', e => { if (e.target.matches('.g')) hide(); });
+  addEventListener('resize', hide); // the poem is centred, so a resize moves it out from under a placed note
+  document.addEventListener('click', e => {
+    const g = e.target.closest('.g');
+    if (!g || margin.matches) return;
+    const stanza = g.closest('p, h1'), next = stanza.nextElementSibling, open = next?.classList.contains('under') ? next : null;
+    const same = open?.textContent === g.dataset.note;
+    open?.remove();
+    stanza.querySelectorAll('.g').forEach(x => x.classList.remove('on'));
+    if (same) return;
+    const u = Object.assign(document.createElement('p'), { className: 'under', textContent: g.dataset.note });
+    u.setAttribute('aria-hidden', 'true');
+    stanza.after(u);
+    g.classList.add('on');
+  });
+
+  // a cross-fade between the index and the sheet, where the browser can do it
+  const fade = () => document.startViewTransition ? document.startViewTransition(route) : route();
+
+  function notes(on) {
+    root.classList.toggle('notes-open', on);
+    notesbtn.setAttribute('aria-expanded', on);
+    if (on && getComputedStyle(book).position !== 'absolute') book.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // under the poem
+  }
+  notesbtn.addEventListener('click', () => notes(!root.classList.contains('notes-open')));
+
+  const flip = () => localStorage.setItem('creative-theme', root.classList.toggle('ink') ? 'ink' : 'paper');
+  theme.addEventListener('click', flip);
+
+  const leave = () => {
+    root.classList.add('leaving');
+    setTimeout(() => { location.href = 'index.html'; }, 500);
+  };
+  document.addEventListener('click', e => {
+    if (!e.target.closest('a[href="index.html"]') || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    leave();
+  });
+  // T flips the theme, N the notes, ← → page through the pieces. Esc steps out one level: closes the notes, then back to the index, then the portfolio.
+  addEventListener('keydown', e => {
+    const key = e.key.toLowerCase(), plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plain && key === 't') return flip();
+    if (plain && key === 'n' && book) return notes(!root.classList.contains('notes-open'));
+    if (plain && location.hash && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      const next = pieces[pieces.findIndex(p => !p.hidden) + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (next) location.hash = next.id;
+      return;
+    }
+    if (e.key !== 'Escape') return;
+    if (root.classList.contains('notes-open')) notes(false);
+    else if (location.hash) location.hash = '';
+    else leave();
+  });
+  addEventListener('pageshow', () => root.classList.remove('leaving'));
+  addEventListener('hashchange', fade);
+
+  route();
+})();
+</script>
+</body>
+</html>

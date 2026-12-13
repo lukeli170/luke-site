@@ -154,15 +154,42 @@ html.canvas, html.canvas body { height: 100%; overflow: hidden; overscroll-behav
 .rail a[aria-current] { color: var(--card); background: var(--ink); }
 .canvas .hint { display: block; position: fixed; z-index: 3; left: 50%; bottom: 62px; transform: translateX(-50%); transition: opacity .3s; pointer-events: none; white-space: nowrap; }
 .moved .hint { opacity: 0; }
+
+/* Creative work: a bubble that offers it at the end of the timeline, and the dark spreading from the click into it */
+@view-transition { navigation: auto; }
+.nudge { position: fixed; z-index: 4; top: 64px; left: 20px; width: min(300px, calc(100vw - 40px)); display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: start;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 10px 30px #00000033; animation: pop .35s ease backwards; }
+.nudge::before { content: ""; position: absolute; top: -6px; left: 120px; width: 10px; height: 10px; background: var(--card); border: solid var(--line); border-width: 1px 0 0 1px; transform: rotate(45deg); }
+.nudge svg { width: 20px; height: 20px; margin-top: 1px; }
+.nudge p { padding-right: 14px; font-size: 14px; }
+.nudge .btn { grid-column: 2; justify-self: start; }
+.nudge__x { position: absolute; top: 6px; right: 8px; padding: 2px 6px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.nudge__x:hover { color: var(--ink); }
+.nudge[hidden] { display: none; }
+@keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+html:not(.canvas) .nudge { top: auto; bottom: 16px; }
+html:not(.canvas) .nudge::before { display: none; }
+html::after { content: ""; position: fixed; inset: 0; z-index: 10; background: var(--to, #FAF9F6); pointer-events: none; clip-path: circle(0 at var(--cx, 0) var(--cy, 0)); transition: clip-path .7s cubic-bezier(.6, 0, .4, 1); }
+html.leaving::after { clip-path: circle(150vmax at var(--cx, 0) var(--cy, 0)); }
+@media (max-width: 360px) { .top .btn { padding: 7px 9px; } }
 </style>
 </head>
 <body>
 <header class="top">
-  <a class="btn" href="#start">Luke Li</a>
+  <div class="btns">
+    <a class="btn" href="#start">Luke Li</a>
+    <a class="btn" href="creative.html">Creative work</a>
+  </div>
   <div class="btns">
     <a class="btn btn--main" href="mailto:lukeli@berkeley.edu">Email me</a>
   </div>
 </header>
+<aside class="nudge" id="nudge" aria-label="Creative work" hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.67 19a2 2 0 0 0 1.416-.588l6.154-6.172a6 6 0 0 0-8.49-8.49L5.586 9.914A2 2 0 0 0 5 11.328V18a1 1 0 0 0 1 1z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/></svg>
+  <p>That’s the résumé. I also write poems, essays and late-night thoughts.</p>
+  <a class="btn btn--main" href="creative.html">Read my creative work</a>
+  <button type="button" class="nudge__x" id="nudgex" aria-label="Dismiss">&times;</button>
+</aside>
 
 <div id="stage">
 <div id="world">
@@ -633,6 +660,7 @@ html.canvas, html.canvas body { height: 100%; overflow: hidden; overscroll-behav
     const here = path.reduce((a, b) => Math.abs(b.at - t) < Math.abs(a.at - t) ? b : a);
     const shown = { start: 'everest', now: 'everest' }[here.id] ?? here.id;
     $$('.rail a').forEach(l => l.hash === '#' + shown ? l.setAttribute('aria-current', 'true') : l.removeAttribute('aria-current'));
+    atEnd(here.id === 'interests');
   }
 
   function tick() {
@@ -644,6 +672,23 @@ html.canvas, html.canvas body { height: 100%; overflow: hidden; overscroll-behav
   const move = () => { if (!raf && cam) raf = requestAnimationFrame(tick); };
 
   const interacted = () => root.classList.add('moved');
+
+  // At the end of the timeline, offer the creative work to anyone who hasn't opened it or waved the offer away
+  const atEnd = on => { $('nudge').hidden = !on || !!localStorage.getItem('creative-seen'); };
+  $('nudgex').addEventListener('click', () => { localStorage.setItem('creative-seen', 1); atEnd(false); });
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href="creative.html"]');
+    if (!a) return;
+    localStorage.setItem('creative-seen', 1);
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    const r = a.getBoundingClientRect(); // spread from the link itself, so keyboard clicks start there too
+    root.style.setProperty('--cx', r.left + r.width / 2 + 'px'); root.style.setProperty('--cy', r.top + r.height / 2 + 'px');
+    root.style.setProperty('--to', localStorage.getItem('creative-theme') === 'ink' ? '#0C0C0C' : '#FAF9F6'); // the creative page's own background
+    root.classList.add('leaving');
+    setTimeout(() => { location.href = a.href; }, reduced ? 0 : 700);
+  });
+  addEventListener('pageshow', e => { root.classList.remove('leaving'); if (e.persisted) $('nudge').hidden = true; });
 
   function goTo(el, instant) {
     const b = box(el), cx = b.x + b.w / 2, stop = path.find(p => p.id === el.id);
@@ -673,6 +718,7 @@ html.canvas, html.canvas body { height: 100%; overflow: hidden; overscroll-behav
   function flowFade() {
     const max = document.documentElement.scrollHeight - innerHeight;
     setFade(1 - clamp(scrollY / (max * .85 || 1), 0, 1));
+    atEnd(max > 0 && scrollY > max - 150);
   }
 
   const layout = () => wide.matches ? layoutCanvas() : layoutFlow();
