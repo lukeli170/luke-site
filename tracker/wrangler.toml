@@ -1,0 +1,9 @@
+name = "visits"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "visits"
+database_id = "6d789aeb-bff3-4cb3-80e9-de0004f0b781"
