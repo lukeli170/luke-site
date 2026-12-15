@@ -78,7 +78,7 @@ html:not(.ink) #tp, .ink #ti { color: var(--ink); } /* the one you're in */
 @media (min-width: 1160px) {
   .piece { transition: transform .24s ease; }
   .notes-open .piece { transform: translateX(-284px); }
-  .notebook, .notes-open .notebook { display: block; position: absolute; left: 788px; top: 50%; width: 260px; margin: 0; padding: 0 0 0 24px; border: 0; border-left: 1px solid var(--line);
+  .notebook, .notes-open .notebook { display: block; position: absolute; left: 788px; top: calc(50vh - 18px); width: 260px; margin: 0; padding: 0 0 0 24px; border: 0; border-left: 1px solid var(--line);
     transform: translateY(-50%); opacity: 0; visibility: hidden; animation: none; transition: opacity .24s ease, visibility .24s; }
   .notes-open .notebook { opacity: 1; visibility: visible; }
 }
