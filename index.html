@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Luke Li</title>
 <meta name="description" content="Luke Li, founder of Everest and applied math student at UC Berkeley. His work, research, leadership and awards, newest first.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lukeli.vercel.app/">
+<meta property="og:title" content="Luke Li">
+<meta property="og:description" content="Luke Li, founder of Everest and applied math student at UC Berkeley. His work, research, leadership and awards, newest first.">
+<meta property="og:image" content="https://lukeli.vercel.app/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Luke Li's site: his intro card beside the Everest card.">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face { font-family: "Geist"; font-weight: 400 600; font-display: swap; src: url(assets/geist.woff2) format("woff2"); }
 
@@ -181,7 +193,7 @@ html.leaving::after { clip-path: circle(150vmax at var(--cx, 0) var(--cy, 0)); }
 .reach__btn { display: inline-flex; align-items: center; gap: 6px; font-family: inherit; line-height: inherit; cursor: pointer; }
 .reach__btn svg { width: 15px; height: 15px; margin-right: -3px; transition: transform .2s; }
 .reach__btn[data-open] svg { transform: rotate(180deg); }
-#reach { position: fixed; inset: auto; margin: 0; width: 280px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink);
+#reach { position: fixed; inset: auto; margin: 0; width: 300px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink);
   box-shadow: 0 12px 32px #0000002e; opacity: 0; transform: translateY(-4px);
   transition: opacity .16s, transform .16s, display .16s allow-discrete, overlay .16s allow-discrete; }
 #reach:popover-open { opacity: 1; transform: none; }
@@ -195,6 +207,13 @@ html.leaving::after { clip-path: circle(150vmax at var(--cx, 0) var(--cy, 0)); }
 #reach small { font: 400 12px/1.4 var(--mono); color: var(--muted); }
 #reach .go { color: var(--muted); transition: transform .15s, color .15s; }
 #reach a:hover .go, #reach a:focus-visible .go { transform: translateX(3px); color: var(--ink); }
+/* mail apps aren't set up everywhere (webmail), so the address can be copied too */
+#reach .mail { position: relative; }
+#reach .mail a { grid-template-columns: auto 1fr; padding-right: 76px; }
+#reach .copy { position: absolute; right: 10px; top: 50%; translate: 0 -50%; min-width: 56px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+  font: 400 12px/1 var(--mono); color: var(--ink); cursor: pointer; transition: border-color .15s, transform .1s; }
+#reach .copy:hover { border-color: var(--muted); }
+#reach .copy:active { transform: scale(.95); }
 @media (prefers-reduced-motion: reduce) { #reach, #reach a, #reach .go, .reach__btn svg { transition: none; } }
 </style>
 </head>
@@ -209,7 +228,7 @@ html.leaving::after { clip-path: circle(150vmax at var(--cx, 0) var(--cy, 0)); }
   </div>
 </header>
 <div id="reach" popover aria-label="Get in touch">
-  <a href="mailto:lukeli@berkeley.edu"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span><b>Email</b><small>lukeli@berkeley.edu</small></span><span class="go" aria-hidden="true">&rarr;</span></a>
+  <div class="mail"><a href="mailto:lukeli@berkeley.edu"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span><b>Email</b><small>lukeli@berkeley.edu</small></span></a><button type="button" class="copy" data-copy="lukeli@berkeley.edu">Copy</button></div>
   <a href="https://cal.com/luke-li/30min" target="_blank" rel="noopener"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg></span><span><b>Book an intro call</b><small>30 min &middot; Cal.com</small></span><span class="go" aria-hidden="true">&rarr;</span></a>
   <a href="https://cal.com/luke-li/15min" target="_blank" rel="noopener"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></svg></span><span><b>Book a chess game</b><small>15 min &middot; Cal.com</small></span><span class="go" aria-hidden="true">&rarr;</span></a>
 </div>
@@ -724,7 +743,11 @@ html.leaving::after { clip-path: circle(150vmax at var(--cx, 0) var(--cy, 0)); }
     st.top = below ? r.bottom + 8 + 'px' : ''; st.bottom = below ? '' : innerHeight - r.top + 8 + 'px';
     st.left = right ? '' : r.left + 'px'; st.right = right ? innerWidth - r.right + 'px' : '';
   });
-  reach.addEventListener('click', e => { if (e.target.closest('a')) reach.hidePopover(); });
+  reach.addEventListener('click', e => {
+    if (e.target.closest('a')) return reach.hidePopover();
+    const b = e.target.closest('.copy');
+    if (b) navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1600); }, () => {});
+  });
   // the button moves away under it when the page scrolls or the camera glides
   ['wheel', 'scroll', 'resize'].forEach(t => addEventListener(t, () => reach.matches(':popover-open') && reach.hidePopover(), { passive: true }));
 
@@ -779,7 +802,10 @@ html.leaving::after { clip-path: circle(150vmax at var(--cx, 0) var(--cy, 0)); }
   const layout = () => wide.matches ? layoutCanvas() : layoutFlow();
 
   addEventListener('scroll', () => { if (!wide.matches) flowFade(); }, { passive: true });
-  addEventListener('resize', layout);
+  // Rebuilding the canvas (contour lines included) is too slow to run on every resize event while a window is dragged:
+  // keep the camera centred meanwhile and rebuild once the size settles.
+  let resized = 0;
+  addEventListener('resize', () => { if (cam) apply(); clearTimeout(resized); resized = setTimeout(layout, 150); });
 
   stage.addEventListener('wheel', e => {
     if (!cam || e.ctrlKey) return;
