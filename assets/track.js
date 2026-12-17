@@ -4,7 +4,8 @@
   const q = new URLSearchParams(location.search);
   if (q.get('me') === '0') localStorage.removeItem('me');
   else if (q.has('me')) localStorage.setItem('me', '1');
-  if (localStorage.getItem('me') || navigator.webdriver || /bot|crawl|spider|headless|lighthouse/i.test(navigator.userAgent)) return;
+  // navigator.webdriver is no longer skipped: it is sent as wd and scored by the report.
+  if (localStorage.getItem('me') || /bot|crawl|spider|headless|lighthouse/i.test(navigator.userAgent)) return;
 
   const isNewSid = !sessionStorage.getItem('sid');
   const id = (store, k) => store.getItem(k) || (store.setItem(k, crypto.randomUUID()), store.getItem(k));
@@ -91,6 +92,9 @@
   send('view', {
     ref: document.referrer,
     src: srcParam || undefined,
+    med: q.get('utm_medium') || undefined,
+    camp: q.get('utm_campaign') || undefined,
+    vis: document.visibilityState,
     firstSrc: localStorage.getItem('first_src') || undefined,
     lastSrc: localStorage.getItem('last_src') || undefined,
     firstRef: localStorage.getItem('first_ref') || undefined,
@@ -124,6 +128,7 @@
     gpu: gpu || undefined,
     canvasFp: canvasFp || undefined,
     fp,
+    wd: navigator.webdriver ? 1 : undefined,
   });
 
   // High-entropy OS version, CPU architecture, device model, and storage quota (resolves asynchronously on Chromium).
@@ -213,8 +218,9 @@
 
   // Sampling visible sections, center section, active seconds, and scroll/timeline progress.
   const secs = {}, seen = new Set(), load = crypto.randomUUID().slice(0, 8);
-  let total = 0, active = 0, maxPct = 0, lastAct = Date.now();
-  const markAct = () => { lastAct = Date.now(); };
+  let total = 0, active = 0, maxPct = 0, lastAct = Date.now(), inputs = 0, touches = 0, untrusted = 0, visChanges = 0;
+  // The site never dispatches synthetic events, so any untrusted input came from a script.
+  const markAct = e => { lastAct = Date.now(); inputs++; if (e.type === 'touchstart') touches++; if (!e.isTrusted) untrusted++; };
   ['pointermove', 'pointerdown', 'wheel', 'scroll', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, markAct, { passive: true, capture: true }));
 
   const currentPct = () => {
@@ -324,8 +330,11 @@
     if (Date.now() - lastFlushTs < 100 && lastFlushTotal === total) return;
     lastFlushTs = Date.now(); lastFlushTotal = total;
     const hover = Object.fromEntries(Object.entries(hoverMs).map(([k, v]) => [k, Math.round(v / 100) / 10]));
-    send('leave', { load, total, active, secs, maxPct, seen: [...seen], hover, move });
+    const nt = performance.getEntriesByType?.('navigation')?.[0];
+    // load 0 means the visitor left before the load event fired.
+    const perf = nt && { ttfb: Math.round(nt.responseStart), dcl: Math.round(nt.domContentLoadedEventEnd), load: Math.round(nt.loadEventEnd) };
+    send('leave', { load, total, active, inputs, touches, untrusted, visChanges, perf, secs, maxPct, seen: [...seen], hover, move });
   };
-  addEventListener('visibilitychange', () => document.hidden && flush());
+  addEventListener('visibilitychange', () => { visChanges++; if (document.hidden) flush(); });
   addEventListener('pagehide', flush);
 })();

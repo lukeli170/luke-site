@@ -38,6 +38,9 @@ async function collect(req, env, ctx) {
       acceptLang: req.headers.get('accept-language')?.slice(0, 100),
       chUa: req.headers.get('sec-ch-ua')?.slice(0, 120),
       chPlat: req.headers.get('sec-ch-ua-platform')?.replace(/"/g, '').slice(0, 40),
+      // Only present with Cloudflare Bot Management (Enterprise); 1 = automated, 99 = human.
+      bot: cf.botManagement?.score,
+      vbot: cf.botManagement?.verifiedBot || undefined,
     });
     if (Object.keys(_cf).length) data._cf = _cf;
   }
@@ -237,6 +240,43 @@ const BADGE_LABEL = {
   unknown: 'Network',
 };
 
+// Bot scoring: weights follow the detection priorities (very high 3, high 2, medium 1); a session scoring BOT_AT or more is a likely bot.
+const BOT_AT = 3, CF_BOT_BELOW = 30, BURST_N = 5, BURST_MS = 5 * 60000, REPEAT_N = 3, SHORT_SECS = 3;
+// Pure hosting ASNs: AWS, Google Cloud, DigitalOcean, OVH, Hetzner, Linode, Vultr, Oracle, Alibaba, Tencent, Contabo, Scaleway, Leaseweb, M247, Datacamp.
+// Microsoft 8075 and Google 15169 are left out on purpose: they also carry staff traffic.
+const HOSTING_ASNS = new Set([16509, 14618, 396982, 14061, 16276, 24940, 63949, 20473, 31898, 45102, 132203, 51167, 12876, 60781, 9009, 60068, 212238]);
+const asnOf = org => Number(/\(AS(\d+)\)$/.exec(org || '')?.[1]) || 0;
+
+// Claims in the UA that the rest of the browser contradicts.
+export const fpMismatches = (ua = '', d = {}) => [
+  /iPhone|iPad|Android/.test(ua) && d.touch === 0 && 'mobile UA without touch',
+  /Windows NT/.test(ua) && d.plat && !/^Win/.test(d.plat) && `Windows UA on ${d.plat}`,
+  /Macintosh/.test(ua) && d.plat && !/^Mac/.test(d.plat) && `Mac UA on ${d.plat}`,
+  // d.fp marks views from beacons that send langs and uaPlat; the first beacon version sent neither.
+  /Chrome\//.test(ua) && !/; wv\)/.test(ua) && d.fp && !d.uaPlat && 'Chrome UA without client hints',
+  d.fp && !d.langs && 'no navigator.languages',
+].filter(Boolean);
+
+// Returns [weight, reason] pairs for one session.
+export function botSignals({ ua = '', asn = 0, kind = '', view: d = {}, left = false, total = 0, activity = 0, untrusted = 0, burst = 0, repeats = 0 }) {
+  const out = [], cf = d._cf || {};
+  if (cf.bot != null && cf.bot < CF_BOT_BELOW) out.push([3, `Cloudflare bot score ${cf.bot}`]);
+  if (cf.vbot) out.push([3, 'Cloudflare verified bot']);
+  if (burst) out.push([3, `burst: ${burst} sessions from same network + device within ${BURST_MS / 60000} min`]);
+  if (d.wd) out.push([2, 'navigator.webdriver']);
+  if (untrusted) out.push([2, `${untrusted} untrusted (scripted) input events`]);
+  // VPN egress often sits in datacenters and is already badged VPN, so only cloud/crawler kinds or a hosting ASN off-VPN count.
+  if (kind === 'cloud' || kind === 'crawler' || (HOSTING_ASNS.has(asn) && kind !== 'vpn')) out.push([2, 'hosting/datacenter network']);
+  const bad = fpMismatches(ua, d);
+  if (bad.length) out.push([2, `inconsistent fingerprint: ${bad.join(', ')}`]);
+  if (repeats) out.push([2, `navigation path repeated in ${repeats} sessions`]);
+  if (/swiftshader|llvmpipe/i.test(d.gpu?.r || '')) out.push([1, 'software GPU renderer']);
+  if (!left) out.push([1, 'no leave beacon']);
+  else if (total < SHORT_SECS) out.push([1, `${total}s session`]);
+  if (!activity) out.push([1, 'no scroll/pointer/key activity']);
+  return out;
+}
+
 const fmtDur = secs => {
   const s = Math.round(secs || 0);
   return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
@@ -269,11 +309,17 @@ export async function report(env, days) {
     }
     if (r.page) v.pages.add(r.page);
 
-    const s = v.sessions.get(r.sid) ?? v.sessions.set(r.sid, { first: r, lastTs: r.ts, lines: [], leave: {}, env: {} }).get(r.sid);
+    const s = v.sessions.get(r.sid) ?? v.sessions.set(r.sid, { first: r, lastTs: r.ts, lines: [], leave: {}, env: {}, steps: [], acts: 0, clicks: [] }).get(r.sid);
     s.lastTs = r.ts;
     let d = {};
     try { d = JSON.parse(r.data || '{}'); } catch {}
 
+    if (r.type === 'view') s.steps.push(`${r.page}${d.hash || ''}`);
+    if (r.type === 'click') {
+      s.steps.push(`click ${d.text}`);
+      s.clicks.push(d.href ? String(d.href).replace(/^https?:\/\/(www\.)?/, '').replace(/\?.*$/, '') : `“${d.text}”`);
+    }
+    if (['click', 'copy', 'hover', 'move'].includes(r.type)) s.acts++;
     if (r.type === 'view') {
       const src = d.src || d.lastSrc || d.firstSrc;
       if (src) v.srcs.add(src);
@@ -281,7 +327,7 @@ export async function report(env, days) {
         v.fps.add(d.fp);
         (fpVids.get(d.fp) ?? fpVids.set(d.fp, new Set()).get(d.fp)).add(r.vid);
       }
-      s.lines.push(`${when(r.ts)} viewed ${r.page}${d.hash || ''}${d.ref ? ` from ${d.ref}` : ''}${d.src ? ` [link tag: ${d.src}]` : ''}${d.visits > 1 ? ` (visit #${d.visits})` : ''}`);
+      s.lines.push(`${when(r.ts)} viewed ${r.page}${d.hash || ''}${d.ref ? ` from ${d.ref}` : ''}${d.src || d.camp ? ` [link tag: ${[d.src, d.med, d.camp].filter(Boolean).join(' / ')}]` : ''}${d.nav && d.nav !== 'navigate' ? ` (${d.nav})` : ''}${d.vis === 'hidden' ? ' (background tab)' : ''}${d.visits > 1 ? ` (visit #${d.visits})` : ''}`);
       if (!s.view || (!s.view.screen && d.screen)) s.view = d;
     }
     if (r.type === 'env') Object.assign(s.env, d);
@@ -299,15 +345,37 @@ export async function report(env, days) {
     if (r.type === 'leave') s.leave[r.page + (d.load ?? '')] = { ...d, page: r.page };
   }
 
+  // Cross-session signals: bursts of sessions from one network + device, and navigation paths replayed across sessions.
+  const byKey = new Map(), bySig = new Map();
+  for (const v of visitors.values()) {
+    for (const s of v.sessions.values()) {
+      const k = `${asnOf(s.first.org)}|${s.view?.fp || s.first.ua}`;
+      (byKey.get(k) ?? byKey.set(k, []).get(k)).push(s);
+      const sig = s.steps.length >= 2 ? s.steps.join(' → ') : '';
+      if (sig) (bySig.get(sig) ?? bySig.set(sig, []).get(sig)).push(s);
+    }
+  }
+  for (const list of byKey.values()) {
+    list.sort((a, b) => a.first.ts - b.first.ts);
+    for (let i = 0, j = 0; j < list.length; j++) {
+      while (list[j].first.ts - list[i].first.ts > BURST_MS) i++;
+      if (j - i + 1 >= BURST_N) for (let k = i; k <= j; k++) list[k].burst = Math.max(list[k].burst || 0, j - i + 1);
+    }
+  }
+  for (const list of bySig.values()) if (list.length >= REPEAT_N) for (const s of list) s.repeats = list.length;
+
   const summarizeSession = s => {
     const pages = {};
     for (const l of Object.values(s.leave)) {
       const p = pages[l.page] ??= {
-        total: 0, active: 0, maxPct: 0, secs: {}, hover: {}, seen: [],
+        total: 0, active: 0, inputs: 0, touches: 0, untrusted: 0, visChanges: 0, perf: null, maxPct: 0, secs: {}, hover: {}, seen: [],
         move: { drags: 0, dragPx: 0, wheels: 0, wheelPx: 0, scrolls: 0, keys: 0 },
       };
       p.total += Number(l.total) || 0;
       p.active += Number(l.active) || 0;
+      p.inputs += Number(l.inputs) || 0;
+      for (const k of ['touches', 'untrusted', 'visChanges']) p[k] += Number(l[k]) || 0;
+      if (l.perf) p.perf = l.perf;
       p.maxPct = Math.max(p.maxPct, Number(l.maxPct) || 0);
       for (const [k, n] of Object.entries(l.secs || {})) p.secs[k] = (p.secs[k] || 0) + (Number(n) || 0);
       for (const [k, n] of Object.entries(l.hover || {})) p.hover[k] = Math.round(((p.hover[k] || 0) + (Number(n) || 0)) * 10) / 10;
@@ -340,7 +408,7 @@ export async function report(env, days) {
   };
 
   const sortedVisitors = [...visitors.values()].sort((a, b) => b.last.ts - a.last.ts);
-  let companyCount = 0;
+  let companyCount = 0, botCount = 0;
   const returningRows = [];
 
   const cards = sortedVisitors.map(v => {
@@ -368,10 +436,20 @@ export async function report(env, days) {
       );
     }
 
+    let botMax = 0;
     const sessions = [...m.orderedSessions].reverse().map(s => {
       const r = s.first, d = s.view || {}, ev = s.env || {}, cf = d._cf || {};
       const ipi = ips[r.ip] || {}, meta = ipMeta[r.ip] || {};
       const pages = summarizeSession(s);
+      const pl = Object.values(pages);
+      s.pages = pages;
+      const signals = botSignals({
+        ua: r.ua || '', asn: asnOf(r.org), kind: meta.kind || classifyNet({ rdapNet: ipi.net || '', org: r.org || '', host: ipi.host || '' }),
+        view: d, left: pl.length > 0, untrusted: pl.reduce((n, p) => n + p.untrusted, 0), total: pl.reduce((n, p) => n + p.total, 0), burst: s.burst, repeats: s.repeats,
+        activity: s.acts + pl.reduce((n, p) => n + p.inputs + p.move.drags + p.move.wheels + p.move.scrolls + p.move.keys, 0),
+      });
+      const score = signals.reduce((n, [w]) => n + w, 0);
+      botMax = Math.max(botMax, score);
 
       const time = [];
       for (const [page, l] of Object.entries(pages)) {
@@ -384,8 +462,10 @@ export async function report(env, days) {
         const pctPart = l.maxPct ? ` · max ${l.maxPct}%` : '';
         const mvPart = mv.length ? ` · ${mv.join(', ')}` : '';
         const seenPart = l.seen.length ? ` · seen: ${l.seen.join(', ')}` : '';
+        const loadPart = !l.perf ? '' : l.perf.load ? ` · load ${(l.perf.load / 1000).toFixed(1)}s (TTFB ${l.perf.ttfb}ms)` : ' · left before load';
+        const ioPart = `${l.touches ? ` · ${l.touches} touches` : ''}${l.visChanges ? ` · ${l.visChanges} tab switches` : ''}`;
         const secList = Object.entries(l.secs).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}s`).join(', ') || 'no section';
-        time.push(`${page}: ${l.total}s on page${actPart} — ${secList}${pctPart}${mvPart}${seenPart}`);
+        time.push(`${page}: ${l.total}s on page${actPart} — ${secList}${pctPart}${mvPart}${ioPart}${loadPart}${seenPart}`);
 
         const hovList = Object.entries(l.hover).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}s`).join(', ');
         if (hovList) time.push(`hover (${page}): ${hovList}`);
@@ -398,6 +478,7 @@ export async function report(env, days) {
         cf.http,
         cf.tls,
         cf.rtt != null && `${cf.rtt}ms TCP`,
+        cf.bot != null && `CF bot score ${cf.bot}`,
       ].filter(Boolean).join(' · ');
 
       const ipDetails = [
@@ -434,10 +515,14 @@ export async function report(env, days) {
         + `<p class="m">${esc(ipDetails)}${esc(vpnMismatch)}</p>`
         + `<p class="m">${esc(deviceDetail(r.ua, d, ev) || device(r.ua))}${hwParts ? ` · ${esc(hwParts)}` : ''}</p>`
         + (idParts ? `<p class="m">${esc(idParts)}</p>` : '')
+        + (signals.length ? `<p class="m"><b>Bot signals (score ${score}):</b> ${esc(signals.map(([, why]) => why).join(' · '))}</p>` : '')
         + `<ul>${[...s.lines, ...time].map(l => `<li>${esc(l)}</li>`).join('')}</ul>`
         + `<p class="m ua">${esc(r.ua)}</p>`;
     }).join('');
 
+    const isBot = botMax >= BOT_AT;
+    if (isBot) botCount++;
+    v.isBot = isBot;
     const l = v.last, lv = m.lastSession?.view || {}, le = m.lastSession?.env || {};
     const peerLinks = [
       ...m.fpPeers.map(id => `fp matches <a class="jump" href="#v-${safeId(id)}">${esc(id.slice(0, 8))}</a>`),
@@ -447,14 +532,39 @@ export async function report(env, days) {
     const gpuShort = lv.gpu?.r ? ` · ${lv.gpu.r}` : '';
     const searchBlob = `${m.title} ${m.meta.domain || ''} ${l.org} ${l.place} ${l.ip} ${lv.gpu?.r || ''} ${[...v.srcs].join(' ')} ${[...v.pages].join(' ')} ${lv.fp || ''}`.toLowerCase();
 
-    return `<details id="v-${safeId(v.vid)}" class="vcard" data-kind="${esc(m.kind)}" data-ret="${m.returning ? '1' : '0'}" data-q="${esc(searchBlob)}">`
-      + `<summary><span class="badge b-${esc(m.kind)}">${esc(BADGE_LABEL[m.kind] || 'Network')}</span> `
+    return `<details id="v-${safeId(v.vid)}" class="vcard" data-kind="${esc(m.kind)}" data-ret="${m.returning ? '1' : '0'}" data-bot="${isBot ? '1' : '0'}" data-q="${esc(searchBlob)}">`
+      + `<summary>${isBot ? `<span class="badge b-bot">Likely bot</span> ` : ''}<span class="badge b-${esc(m.kind)}">${esc(BADGE_LABEL[m.kind] || 'Network')}</span> `
       + `<b>${esc(m.title)}</b>${m.meta.domain ? ` <span class="m">(${esc(m.meta.domain)})</span>` : ''} · `
       + `${esc(l.place || l.ip)} · ${esc(deviceDetail(l.ua, lv, le) || device(l.ua))}${esc(gpuShort)} · `
       + `${m.maxVisits} visit${m.maxVisits > 1 ? 's' : ''}${v.days.size > 1 ? ` (${v.days.size}d)` : ''}`
       + `${m.fpPeers.length ? ' · hw match' : ''} · last ${esc(when(l.ts))}</summary>`
       + `${peerBanner}${sessions}</details>`;
   }).join('');
+
+  // Human-only overview (likely bots excluded): how people found the site, what they clicked and read, and how fast it loaded.
+  const tally = Object.fromEntries(['Referrers', 'Link tags / campaigns', 'Navigation', 'Link clicks', 'Section attention (s)', 'Scroll depth', 'Page load'].map(t => [t, {}]));
+  const bump = (t, k, n = 1) => { tally[t][k] = (tally[t][k] || 0) + n; };
+  const refHost = ref => { try { return new URL(ref).hostname.replace(/^www\./, ''); } catch { return ref ? 'other' : 'direct / none'; } };
+  for (const v of visitors.values()) {
+    if (v.isBot) continue;
+    for (const s of v.sessions.values()) {
+      const d = s.view || {};
+      bump('Referrers', refHost(d.ref));
+      if (d.src || d.camp) bump('Link tags / campaigns', [d.src, d.med, d.camp].filter(Boolean).join(' / '));
+      if (d.nav) bump('Navigation', d.nav + (d.vis === 'hidden' ? ' (background tab)' : ''));
+      for (const c of s.clicks) bump('Link clicks', c);
+      for (const [page, p] of Object.entries(s.pages || {})) {
+        for (const [id, n] of Object.entries(p.secs)) bump('Section attention (s)', id, n);
+        bump('Scroll depth', `${page} ${['0–24', '25–49', '50–74', '75–100'][Math.min(3, Math.floor(p.maxPct / 25))]}%`);
+        if (p.perf) bump('Page load', !p.perf.load ? 'left before load' : p.perf.load < 1000 ? 'under 1s' : p.perf.load < 3000 ? '1–3s' : 'over 3s');
+      }
+    }
+  }
+  const overview = `<section class="ret"><h2>Overview (likely bots excluded)</h2><div class="ov">`
+    + Object.entries(tally).filter(([, o]) => Object.keys(o).length).map(([t, o]) => `<div><h3>${esc(t)}</h3><ol>`
+      + Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `<li>${esc(k)} <span class="m">${n}</span></li>`).join('')
+      + `</ol></div>`).join('')
+    + `</div></section>`;
 
   const returningSection = `<section class="ret"><h2>Returning &amp; consistent visitors (${returningRows.length})</h2>`
     + (returningRows.length
@@ -473,6 +583,7 @@ h1{margin:0 0 4px}h2{font-size:16px;margin:18px 0 8px}h4{margin:12px 0 2px}
 .bar input{margin-left:auto;padding:5px 10px;border:1px solid #ccc;border-radius:6px;font:inherit;min-width:220px}
 .ret{background:#f8f9fb;border:1px solid #e2e5ea;border-radius:8px;padding:12px 14px;margin:14px 0 18px}
 .ret h2{margin-top:0}
+.ov{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 18px}.ov h3{font-size:13px;margin:6px 0 2px}.ov ol{margin:0;padding-left:20px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:6px 8px;border-top:1px solid #e5e7eb;vertical-align:top}
 th{color:#555;font-weight:600;border-top:0}
@@ -480,12 +591,13 @@ details{border-bottom:1px solid #ddd;padding:9px 0}
 summary{cursor:pointer}
 .badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;vertical-align:1px}
 .b-company{background:#dcfce7;color:#166534}.b-edu{background:#dbeafe;color:#1e40af}.b-gov{background:#e0e7ff;color:#3730a3}
-.b-vpn{background:#fef3c7;color:#92400e}.b-cloud,.b-crawler{background:#fee2e2;color:#991b1b}.b-isp,.b-unknown{background:#f3f4f6;color:#4b5563}
+.b-vpn{background:#fef3c7;color:#92400e}.b-cloud,.b-crawler,.b-bot{background:#fee2e2;color:#991b1b}.b-isp,.b-unknown{background:#f3f4f6;color:#4b5563}
 .jump{color:#2563eb;text-decoration:none;white-space:nowrap}.jump:hover{text-decoration:underline}
 [hidden]{display:none!important}
 </style>
-<h1>${visitors.size} visitors · ${returningRows.length} returning/matched · ${companyCount} companies/edu · last ${days} days</h1>
+<h1>${visitors.size} visitors · ${returningRows.length} returning/matched · ${companyCount} companies/edu · ${botCount} likely bots · last ${days} days</h1>
 <p class="m">Bold name uses company lookup (ipapi.is) → RDAP block registrant → ASN org. Cross-session matches link Incognito/cleared browsers via hardware fingerprint (fp) or shared office IP. Add ?days=90 for more.</p>
+${overview}
 ${returningSection}
 <div class="bar">
   <button type="button" class="on" data-f="all">All (${visitors.size})</button>
@@ -498,7 +610,7 @@ ${returningSection}
 <script>
 const cards=[...document.querySelectorAll('.vcard')],btns=[...document.querySelectorAll('.bar button')],q=document.getElementById('q');
 let f='all';
-const apply=()=>{const s=q.value.trim().toLowerCase();cards.forEach(c=>{const k=c.dataset.kind,r=c.dataset.ret==='1',ok=(f==='all'||(f==='org'&&(k==='company'||k==='edu'||k==='gov'))||(f==='ret'&&r)||(f==='human'&&k!=='cloud'&&k!=='crawler'))&&(!s||c.dataset.q.includes(s));c.hidden=!ok;});};
+const apply=()=>{const s=q.value.trim().toLowerCase();cards.forEach(c=>{const k=c.dataset.kind,r=c.dataset.ret==='1',ok=(f==='all'||(f==='org'&&(k==='company'||k==='edu'||k==='gov'))||(f==='ret'&&r)||(f==='human'&&k!=='cloud'&&k!=='crawler'&&c.dataset.bot!=='1'))&&(!s||c.dataset.q.includes(s));c.hidden=!ok;});};
 btns.forEach(b=>b.onclick=()=>{f=b.dataset.f;btns.forEach(x=>x.classList.toggle('on',x===b));apply();});
 q.oninput=apply;
 document.addEventListener('click',e=>{const a=e.target.closest('a.jump');if(!a)return;const t=document.getElementById(a.getAttribute('href').slice(1));if(t){t.hidden=false;t.open=true;}});
